@@ -1,0 +1,332 @@
+diff --git a/submodules/TelegramUI/Sources/ApplicationContext.swift b/submodules/TelegramUI/Sources/ApplicationContext.swift
+--- a/submodules/TelegramUI/Sources/ApplicationContext.swift
++++ b/submodules/TelegramUI/Sources/ApplicationContext.swift
+@@ -98,6 +98,36 @@
+     }
+ }
+ 
++private final class NotificationChatPreviewSource: ContextControllerContentSource {
++    let controller: ViewController
++    weak var navigationController: NavigationController?
++    private weak var bannerView: UIView?
++
++    let passthroughTouches = true
++    let avoidsKeyboard = true
++
++    init(controller: ViewController, navigationController: NavigationController, bannerView: UIView) {
++        self.controller = controller
++        self.navigationController = navigationController
++        self.bannerView = bannerView
++    }
++
++    func transitionInfo() -> ContextControllerTakeControllerInfo? {
++        guard let window = self.bannerView?.window ?? self.controller.view.window else {
++            return nil
++        }
++        return ContextControllerTakeControllerInfo(contentAreaInScreenSpace: window.bounds, sourceNode: { [weak self] in
++            guard let view = self?.bannerView, view.window != nil else {
++                return nil
++            }
++            return (view, view.bounds)
++        })
++    }
++
++    func animatedIn() {
++    }
++}
++
+ final class AuthorizedApplicationContext {
+     let sharedApplicationContext: SharedApplicationContext
+     let mainWindow: Window1
+@@ -107,6 +137,7 @@
+     
+     let rootController: TelegramRootController
+     let notificationController: NotificationContainerController
++    private weak var notificationChatPreview: ViewController?
+     
+     private let scheduledCallPeerDisposable = MetaDisposable()
+     private var scheduledOpenExternalUrl: URL?
+@@ -200,7 +231,7 @@
+                 }
+             }
+             
+-            strongSelf.notificationController.updateIsTemporaryHidden(hasContext)
++            strongSelf.notificationController.updateIsTemporaryHidden(hasContext || strongSelf.notificationChatPreview != nil)
+         }
+         
+         if KeyShortcutsController.isAvailable {
+@@ -514,7 +545,14 @@
+                                         chatController.presentationArguments = ChatControllerOverlayPresentationData(expandData: expandData())
+                                         (strongSelf.rootController.viewControllers.last as? ViewController)?.present(chatController, in: .window(.root), with: ChatControllerOverlayPresentationData(expandData: expandData()))
+                                     }
+-                                }))
++                                }), preview: { [weak self] gesture, bannerView in
++                                    return self?.presentNotificationChatPreview(
++                                        location: chatLocation,
++                                        messageId: firstMessage.id,
++                                        bannerView: bannerView,
++                                        gesture: gesture
++                                    ) ?? false
++                                })
+                             }
+                         })
+                     }
+@@ -856,6 +894,57 @@
+         }
+     }
+     
++    private func presentNotificationChatPreview(location: NavigateToChatControllerParams.Location, messageId: MessageId, bannerView: UIView, gesture: ContextGesture) -> Bool {
++        guard self.notificationChatPreview == nil,
++              location.peerId.namespace != Namespaces.Peer.SecretChat,
++              !location.peerId.isTelegramNotifications,
++              !self.rootController.globalOverlayControllers.contains(where: { $0 is ContextController }),
++              let host = self.rootController.topViewController as? ViewController,
++              let window = host.window else {
++            return false
++        }
++
++        if let currentChat = host as? ChatControllerImpl,
++           currentChat.chatLocation.peerId == location.peerId,
++           currentChat.chatLocation.threadId == nil || currentChat.chatLocation.threadId == location.threadId {
++            return false
++        }
++
++        let chat = ChatControllerImpl(
++            context: self.context,
++            chatLocation: location.asChatLocation,
++            mode: .standard(.default),
++            showsUnreadChatsBackBadge: false
++        )
++        let source = NotificationChatPreviewSource(controller: chat, navigationController: self.rootController, bannerView: bannerView)
++        let presentationData = self.context.sharedContext.currentPresentationData.with { $0 }
++        let menu = makeContextController(
++            context: self.context,
++            presentationData: presentationData,
++            source: .controller(source),
++            items: .single(ContextController.Items(content: .list([]))),
++            gesture: gesture
++        )
++        chat.notificationPreviewHost = menu
++        self.notificationChatPreview = menu
++        menu.dismissed = { [weak self, weak chat] in
++            guard let self else {
++                return
++            }
++            chat?.canReadHistory.set(false)
++            self.notificationChatPreview = nil
++            self.notificationController.removeItems { item in
++                return (item as? ChatMessageNotificationItem)?.messages.contains(where: { $0.id == messageId }) == true
++            }
++            self.notificationController.updateIsTemporaryHidden(self.rootController.globalOverlayControllers.contains(where: { $0 is ContextController }))
++        }
++        host.view.endEditing(true)
++        HapticFeedback().impact()
++        window.present(menu, on: .root, blockInteraction: false, completion: {})
++        self.notificationController.updateIsTemporaryHidden(true)
++        return true
++    }
++
+     deinit {
+         self.context.account.postbox.clearCaches()
+         self.showNewsTabDisposable?.dispose()
+diff --git a/submodules/TelegramUI/Sources/NotificationContainerController.swift b/submodules/TelegramUI/Sources/NotificationContainerController.swift
+--- a/submodules/TelegramUI/Sources/NotificationContainerController.swift
++++ b/submodules/TelegramUI/Sources/NotificationContainerController.swift
+@@ -94,8 +94,8 @@
+         self.controllerNode.removeItemsWithGroupingKey(key)
+     }
+     
+-    public func enqueue(_ item: NotificationItem) {
+-        self.controllerNode.enqueue(item)
++    public func enqueue(_ item: NotificationItem, preview: ((ContextGesture, UIView) -> Bool)? = nil) {
++        self.controllerNode.enqueue(item, preview: preview)
+     }
+     
+     public func setBlocking(_ item: NotificationItem?) {
+diff --git a/submodules/TelegramUI/Sources/NotificationContainerControllerNode.swift b/submodules/TelegramUI/Sources/NotificationContainerControllerNode.swift
+--- a/submodules/TelegramUI/Sources/NotificationContainerControllerNode.swift
++++ b/submodules/TelegramUI/Sources/NotificationContainerControllerNode.swift
+@@ -84,7 +84,7 @@
+         }
+     }
+     
+-    func enqueue(_ item: NotificationItem) {
++    func enqueue(_ item: NotificationItem, preview: ((ContextGesture, UIView) -> Bool)?) {
+         if self.blockingItemAndNode != nil {
+             return
+         }
+@@ -100,6 +100,7 @@
+         let itemNode = item.node(compact: useCompactLayout)
+         let containerNode = NotificationItemContainerNode(theme: self.presentationData.theme, contentNode: itemNode)
+         containerNode.item = item
++        containerNode.previewAction = preview
+         containerNode.dismissed = { [weak self] item in
+             if let strongSelf = self {
+                 if let (topItem, topItemNode) = strongSelf.topItemAndNode, topItem.groupingKey != nil && topItem.groupingKey == item.groupingKey {
+diff --git a/submodules/TelegramUI/Sources/NotificationItemContainerNode.swift b/submodules/TelegramUI/Sources/NotificationItemContainerNode.swift
+--- a/submodules/TelegramUI/Sources/NotificationItemContainerNode.swift
++++ b/submodules/TelegramUI/Sources/NotificationItemContainerNode.swift
+@@ -121,6 +121,8 @@
+     var dismissed: ((NotificationItem) -> Void)?
+     var cancelTimeout: ((NotificationItem) -> Void)?
+     var resumeTimeout: ((NotificationItem) -> Void)?
++    var previewAction: ((ContextGesture, UIView) -> Bool)?
++    private var didPresentPreview = false
+     
+     var cancelledTimeout = false
+     
+@@ -143,7 +145,46 @@
+         self.animationContainerNode.view.insertSubview(self.backgroundView, at: 0)
+         
+         if let contentNode = self.contentNode, !contentNode.acceptsTouches {
+-            self.view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.tapGesture(_:))))
++            let tapRecognizer = UITapGestureRecognizer(target: self, action: #selector(self.tapGesture(_:)))
++            self.view.addGestureRecognizer(tapRecognizer)
++            if self.previewAction != nil {
++                let gesture = ContextGesture(target: nil, action: nil)
++                gesture.shouldBegin = { [weak self] point in
++                    guard let self else {
++                        return false
++                    }
++                    return !self.isDismissing && !self.isDismissed && !self.didPresentPreview && self.bannerFrame.contains(point)
++                }
++                gesture.activationProgress = { [weak self] progress, transition in
++                    guard let self, let item = self.item else {
++                        return
++                    }
++                    switch transition {
++                    case .begin:
++                        self.cancelTimeout?(item)
++                    case .update:
++                        let scale = 1.0 - 0.05 * progress
++                        self.animationContainerNode.layer.sublayerTransform = CATransform3DMakeScale(scale, scale, 1.0)
++                    case .ended:
++                        self.animationContainerNode.layer.sublayerTransform = CATransform3DIdentity
++                        if !self.didPresentPreview && !self.cancelledTimeout {
++                            self.resumeTimeout?(item)
++                        }
++                    }
++                }
++                gesture.activated = { [weak self] gesture, _ in
++                    guard let self, !self.isDismissed, !self.isDismissing, let item = self.item, let preview = self.previewAction else {
++                        return
++                    }
++                    self.didPresentPreview = true
++                    if !preview(gesture, self.animationContainerNode.view) {
++                        self.didPresentPreview = false
++                        self.resumeTimeout?(item)
++                    }
++                }
++                self.view.addGestureRecognizer(gesture)
++                tapRecognizer.require(toFail: gesture)
++            }
+             let panRecognizer = UIPanGestureRecognizer(target: self, action: #selector(self.panGesture(_:)))
+             panRecognizer.delaysTouchesBegan = false
+             panRecognizer.cancelsTouchesInView = false
+@@ -363,7 +404,7 @@
+     }
+     
+     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+-        guard !self.isDismissing, !self.isDismissed, let contentNode = self.contentNode, contentNode.supernode === self.animationContainerNode else {
++        guard !self.isDismissing, !self.isDismissed, !self.didPresentPreview, let contentNode = self.contentNode, contentNode.supernode === self.animationContainerNode else {
+             return nil
+         }
+         let contentPoint: CGPoint
+diff --git a/submodules/TelegramUI/Sources/ChatController.swift b/submodules/TelegramUI/Sources/ChatController.swift
+--- a/submodules/TelegramUI/Sources/ChatController.swift
++++ b/submodules/TelegramUI/Sources/ChatController.swift
+@@ -255,6 +255,7 @@
+     
+     public weak var parentController: ViewController?
+     public weak var customNavigationController: NavigationController?
++    weak var notificationPreviewHost: ViewController?
+ 
+     let currentChatListFilter: Int32?
+     let chatNavigationStack: [ChatNavigationStackItem]
+diff --git a/submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift b/submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift
+--- a/submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift
++++ b/submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift
+@@ -1261,7 +1261,11 @@
+                 }
+                 let present = {
+                     attachmentController.navigationPresentation = .flatModal
+-                    strongSelf.push(attachmentController)
++                    if let previewHost = strongSelf.notificationPreviewHost {
++                        previewHost.present(attachmentController, in: .window(.root))
++                    } else {
++                        strongSelf.push(attachmentController)
++                    }
+                     strongSelf.attachmentController = attachmentController
+                     
+                     if case let .bot(botId, _, botJustInstalled) = subject, botJustInstalled {
+diff --git a/submodules/ContextUI/Sources/ContextController.swift b/submodules/ContextUI/Sources/ContextController.swift
+--- a/submodules/ContextUI/Sources/ContextController.swift
++++ b/submodules/ContextUI/Sources/ContextController.swift
+@@ -476,12 +476,19 @@
+     var controller: ViewController { get }
+     var navigationController: NavigationController? { get }
+     var passthroughTouches: Bool { get }
++    var avoidsKeyboard: Bool { get }
+     
+     func transitionInfo() -> ContextControllerTakeControllerInfo?
+     
+     func animatedIn()
+ }
+ 
++public extension ContextControllerContentSource {
++    var avoidsKeyboard: Bool {
++        return false
++    }
++}
++
+ public enum ContextContentSource {
+     case location(ContextLocationContentSource)
+     case reference(ContextReferenceContentSource)
+diff --git a/submodules/TelegramUI/Components/ContextControllerImpl/Sources/ContextControllerExtractedPresentationNode.swift b/submodules/TelegramUI/Components/ContextControllerImpl/Sources/ContextControllerExtractedPresentationNode.swift
+--- a/submodules/TelegramUI/Components/ContextControllerImpl/Sources/ContextControllerExtractedPresentationNode.swift
++++ b/submodules/TelegramUI/Components/ContextControllerImpl/Sources/ContextControllerExtractedPresentationNode.swift
+@@ -679,6 +679,8 @@
+             return reactionContextNode.wantsDisplayBelowKeyboard()
+         } else if case let .reference(source) = self.source {
+             return source.forceDisplayBelowKeyboard
++        } else if case let .controller(source) = self.source {
++            return source.avoidsKeyboard
+         } else {
+             return false
+         }
+@@ -1090,7 +1092,14 @@
+                 // preview is laid out in the band beside the strip. Without a strip both are 0.
+                 let previewStripLeft: CGFloat = layout.sideStrip(edge: .left) != nil ? layout.safeInsets.left : 0.0
+                 let previewStripRight: CGFloat = layout.sideStrip(edge: .right) != nil ? layout.safeInsets.right : 0.0
+-                var defaultContentSize = CGSize(width: layout.size.width - 12.0 * 2.0 - previewStripLeft - previewStripRight, height: layout.size.height - 12.0 * 2.0 - contentTopInset - layout.safeInsets.bottom)
++                let inputHeight = source.avoidsKeyboard ? (layout.inputHeight ?? 0.0) : 0.0
++                let visibleBottomInset = max(layout.safeInsets.bottom, inputHeight)
++                let visibleHeight = max(contentTopInset, layout.size.height - visibleBottomInset)
++                var defaultContentSize = CGSize(width: layout.size.width - 12.0 * 2.0 - previewStripLeft - previewStripRight, height: layout.size.height - 12.0 * 2.0 - contentTopInset - layout.safeInsets.bottom)
++                if source.avoidsKeyboard {
++                    defaultContentSize.height = max(1.0, visibleHeight - contentTopInset - 20.0)
++                    bottomInset += max(0.0, visibleBottomInset - layout.intrinsicInsets.bottom)
++                }
+                 if case .regular = layout.metrics.widthClass {
+                     defaultContentSize.width = min(defaultContentSize.width, 400.0)
+                 }
+@@ -1103,13 +1112,17 @@
+                     contentSize = CGSize(width: defaultContentSize.width, height: storedContentHeight)
+                 } else {
+                     contentSize = defaultContentSize
+-                    isContentResizeableVertically = true
++                    isContentResizeableVertically = !source.avoidsKeyboard
+                 }
+                 
+                 // The popover placement belongs to layouts that show floating panels: iPhone Duo's unfolded screen in
+                 // landscape is regular width but a phone, so its preview is placed as on a phone, in the band beside the
+                 // strip. Elsewhere this is the regular width class.
+-                if layout.presentsFloatingPanels {
++                if source.avoidsKeyboard && inputHeight > 0.0 {
++                    let x = previewStripLeft + floor((layout.size.width - previewStripLeft - previewStripRight - contentSize.width) * 0.5)
++                    let y = max(contentTopInset, floor((contentTopInset + visibleHeight - contentSize.height) * 0.5))
++                    contentRect = CGRect(origin: CGPoint(x: x, y: y), size: contentSize)
++                } else if layout.presentsFloatingPanels {
+                     if let transitionInfo = source.transitionInfo(), let (sourceView, sourceRect) = transitionInfo.sourceNode() {
+                         let sourcePoint = sourceView.convertAcrossWindows(sourceRect, to: self.view).center
+                         
