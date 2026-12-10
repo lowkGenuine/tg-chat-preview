@@ -154,16 +154,17 @@ diff --git a/submodules/TelegramUI/Sources/NotificationContainerControllerNode.s
 diff --git a/submodules/TelegramUI/Sources/NotificationItemContainerNode.swift b/submodules/TelegramUI/Sources/NotificationItemContainerNode.swift
 --- a/submodules/TelegramUI/Sources/NotificationItemContainerNode.swift
 +++ b/submodules/TelegramUI/Sources/NotificationItemContainerNode.swift
-@@ -121,6 +121,8 @@
+@@ -121,6 +121,9 @@
      var dismissed: ((NotificationItem) -> Void)?
      var cancelTimeout: ((NotificationItem) -> Void)?
      var resumeTimeout: ((NotificationItem) -> Void)?
 +    var previewAction: ((ContextGesture, UIView) -> Bool)?
 +    private var didPresentPreview = false
++    private var previewPausedTimeout = false
      
      var cancelledTimeout = false
      
-@@ -143,7 +145,46 @@
+@@ -143,7 +146,50 @@
          self.animationContainerNode.view.insertSubview(self.backgroundView, at: 0)
          
          if let contentNode = self.contentNode, !contentNode.acceptsTouches {
@@ -184,25 +185,29 @@ diff --git a/submodules/TelegramUI/Sources/NotificationItemContainerNode.swift b
 +                    }
 +                    switch transition {
 +                    case .begin:
-+                        self.cancelTimeout?(item)
++                        break
 +                    case .update:
++                        if !self.previewPausedTimeout && progress > 0.0 && !self.isDismissing && !self.isDismissed {
++                            self.previewPausedTimeout = true
++                            self.cancelTimeout?(item)
++                        }
 +                        let scale = 1.0 - 0.05 * progress
 +                        self.animationContainerNode.layer.sublayerTransform = CATransform3DMakeScale(scale, scale, 1.0)
 +                    case .ended:
 +                        self.animationContainerNode.layer.sublayerTransform = CATransform3DIdentity
-+                        if !self.didPresentPreview && !self.cancelledTimeout {
++                        if self.previewPausedTimeout && !self.didPresentPreview && !self.cancelledTimeout {
 +                            self.resumeTimeout?(item)
 +                        }
++                        self.previewPausedTimeout = false
 +                    }
 +                }
 +                gesture.activated = { [weak self] gesture, _ in
-+                    guard let self, !self.isDismissed, !self.isDismissing, let item = self.item, let preview = self.previewAction else {
++                    guard let self, !self.isDismissed, !self.isDismissing, self.item != nil, let preview = self.previewAction else {
 +                        return
 +                    }
 +                    self.didPresentPreview = true
 +                    if !preview(gesture, self.animationContainerNode.view) {
 +                        self.didPresentPreview = false
-+                        self.resumeTimeout?(item)
 +                    }
 +                }
 +                self.view.addGestureRecognizer(gesture)
@@ -211,7 +216,7 @@ diff --git a/submodules/TelegramUI/Sources/NotificationItemContainerNode.swift b
              let panRecognizer = UIPanGestureRecognizer(target: self, action: #selector(self.panGesture(_:)))
              panRecognizer.delaysTouchesBegan = false
              panRecognizer.cancelsTouchesInView = false
-@@ -363,7 +404,7 @@
+@@ -363,7 +409,7 @@
      }
      
      override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
