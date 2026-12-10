@@ -97,7 +97,8 @@ jobs:
           unzip -q "telegram-source/bazel-bin/Tests/ComposerHarness/$DEMO_APP.ipa" -d "$stage"
           output="$RUNNER_TEMP/notification-preview"
           python3 NativeDemo/record.py --simulator "$DEMO_SIMULATOR" --app "$stage/Payload/$DEMO_APP.app" --output "$output"
-          python3 telegram-source/tools/animation_sheet.py "$output/notification-long-press.mp4" "$output/frames" --start 0 --end 14 --tile-width 150 --columns 8 --rows 6
+          read -r review_start review_end < <(python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); print(max(0,v["hold"]-2),v["dismiss"]+5)' "$output/verification.json")
+          python3 telegram-source/tools/animation_sheet.py "$output/notification-long-press.mp4" "$output/frames" --start "$review_start" --end "$review_end" --tile-width 150 --columns 8 --rows 6
       - name: Collect simulator diagnostics
         if: failure() && env.DEMO_SIMULATOR != ''
         run: |

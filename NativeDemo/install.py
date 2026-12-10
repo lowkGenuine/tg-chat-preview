@@ -126,11 +126,22 @@ def install(checkout: Path, harness: bool) -> None:
         "(context as! AccountContextImpl).countriesConfiguration",
         "((context as? AccountContextImpl)?.countriesConfiguration ?? .single(CountriesConfiguration(countries: [])))",
     )
+    # The fixture has no transport, so its native title can display the seeded subscriber count.
+    replace(
+        checkout / "submodules/TelegramUI/Sources/ChatController.swift",
+        "        self.networkStateDisposable = (context.account.networkState |> deliverOnMainQueue)",
+        "        let titleNetworkState: Signal<AccountNetworkState, NoError> = context is AccountContextImpl\n"
+        "            ? context.account.networkState : .single(.online(proxy: nil))\n"
+        "        self.networkStateDisposable = (titleNetworkState |> deliverOnMainQueue)",
+    )
     harness = package / "NotificationPreviewHarness"
     shutil.copytree(ROOT / "Harness", harness, ignore=shutil.ignore_patterns("BUILD"))
     animations = checkout / "submodules/TelegramUI/Resources/Animations"
     shutil.copyfile(animations / "HandWaveEmoji.tgs", harness / "DemoHandWave.tgs")
     shutil.copyfile(animations / "SparklesEmoji.tgs", harness / "DemoSparkles.tgs")
+    companion = checkout / "submodules/CompanionRenderer/Resources"
+    for figure in ("classic", "regular", "muscular", "chubby"):
+        shutil.copyfile(companion / f"utyan_thumb_figure_{figure}.png", harness / f"DemoPost{figure.title()}.png")
     with (package / "BUILD").open("a", encoding="utf-8") as build:
         build.write("\n\n" + (ROOT / "Harness/BUILD").read_text(encoding="utf-8"))
 

@@ -6,22 +6,29 @@ enum DemoMessages {
     static let channelId = PeerId(namespace: Namespaces.Peer.CloudChannel, id: ._internalFromInt64Value(100))
     static let senderId = PeerId(namespace: Namespaces.Peer.CloudUser, id: ._internalFromInt64Value(101))
 
-    private static let posts = [
+    static let outgoingChatMessageId: Int32 = 3
+    static let incomingChatMessageId: Int32 = 4
+
+    private static let posts: [(title: String, text: String, imageAsset: String)] = [
         (
-            "Mr.SEO’s biceps file for independence",
-            "Each arm now has its own press office. His left bicep declined to comment, citing leg day.\n\nA spokesperson says the two arms will continue to share a dumbbell until their lawyers work out who gets weekends.\n\nThe right bicep has already opened a LinkedIn account. Its first post was about learning to let go."
+            "Telegram enters its glass era",
+            "The latest iOS update gives chat controls a glass finish. The newsroom is testing how it feels during a week of everyday messaging.",
+            "DemoPostClassic"
         ),
         (
-            "AI bubble raises $4B to study popping",
-            "The seed round was led by a balloon. It called the company’s lack of revenue a pre-deflation milestone.\n\nThe pitch deck is written entirely in helium. Investors described the founder’s voice as a strong signal.\n\nAn analyst asked to see the runway. The CEO pointed toward an open window and said the market was looking up."
+            "A closer look at Liquid Glass",
+            "The same buttons are still where you expect them. The big change is how the glass picks up color from the chat underneath.",
+            "DemoPostRegular"
         ),
         (
-            "Huang’s leather jacket gets its own GPU",
-            "NVIDIA says the jacket now runs inference in both pockets. The zipper is sold separately.\n\nEarly benchmarks are promising, though the left sleeve still needs two power cables to show a weather forecast.\n\nA software update added a third pocket. Nobody at the keynote would say where it was."
+            "The CEO sets a new benchmark",
+            "His biceps now grow faster than the fanbase. We asked for the latest numbers, but he was in the middle of a set.",
+            "DemoPostMuscular"
         ),
         (
-            "AI designers invent the square circle",
-            "It took 11 agents, 700 prompts and one intern who clicked Corner Radius.\n\nThe team is now patenting the corner. The intern is currently waiting for an invitation to the design review.\n\nThe first customer asked for a triangle. Sales told them that would require the enterprise plan."
+            "The sticker desk weighs in",
+            "After a week with the update, the team reached a verdict. They sent two stickers and immediately went back to chatting.",
+            "DemoPostChubby"
         ),
     ]
 
@@ -29,11 +36,11 @@ enum DemoMessages {
         return MessageId(peerId: peerId, namespace: Namespaces.Message.Cloud, id: id)
     }
 
-    static func seed(_ transaction: Transaction, ownPeerId: PeerId, stickers: [TelegramMediaFile]) {
+    static func seed(_ transaction: Transaction, ownPeerId: PeerId, stickers: [TelegramMediaFile], postImages: [TelegramMediaImage]) {
         let channel = TelegramChannel(
             id: channelId,
             accessHash: nil,
-            title: "Signal & Noise",
+            title: "Another news",
             username: nil,
             photo: [],
             creationDate: Int32(Date().timeIntervalSince1970) - 600,
@@ -59,26 +66,53 @@ enum DemoMessages {
             linkedMonoforumId: nil
         )
         transaction.updatePeersInternal([channel, user(id: ownPeerId, name: "Sam"), user(id: senderId, name: "Alex")], update: { _, updated in updated })
-        transaction.updatePeerCachedData(peerIds: [channelId], update: { _, current in current ?? CachedChannelData() })
-        for (index, post) in posts.enumerated() {
+        transaction.updatePeerCachedData(peerIds: [channelId], update: { _, current in
+            let channelData = (current as? CachedChannelData) ?? CachedChannelData()
+            return channelData.withUpdatedParticipantsSummary(channelData.participantsSummary.withUpdatedMemberCount(12_846))
+        })
+        for (index, (post, image)) in zip(posts, postImages).enumerated() {
             let id = Int32(index + 1)
-            let title = MessageTextEntity(range: 0 ..< post.0.utf16.count, type: .Bold)
-            insert(transaction, id: messageId(peerId: channelId, id: id), authorId: channelId, age: 310 - 45 * id, text: post.0 + "\n\n" + post.1, incoming: true, attributes: [TextEntitiesMessageAttribute(entities: [title])])
+            let title = MessageTextEntity(range: 0 ..< post.title.utf16.count, type: .Bold)
+            insert(transaction, id: messageId(peerId: channelId, id: id), authorId: channelId,
+                   age: 310 - 45 * id, text: post.title + "\n\n" + post.text, incoming: true,
+                   attributes: [TextEntitiesMessageAttribute(entities: [title])], media: [image])
         }
-        insert(transaction, id: messageId(peerId: senderId, id: 1), authorId: senderId, age: 130, text: "this channel is unhinged", incoming: true)
         for (index, sticker) in stickers.enumerated() {
             let incoming = index == 0
-            let id = Int32(index + 2)
-            insert(transaction, id: messageId(peerId: senderId, id: id), authorId: incoming ? senderId : ownPeerId, age: 120 - id, text: "", incoming: incoming, media: [sticker])
+            let id = Int32(index + 1)
+            insert(transaction, id: messageId(peerId: senderId, id: id), authorId: incoming ? senderId : ownPeerId,
+                   age: 120 - id, text: "", incoming: incoming, media: [sticker])
         }
-        insert(transaction, id: messageId(peerId: senderId, id: 4), authorId: ownPeerId, age: 45, text: "the jacket has an earnings call tomorrow", incoming: false)
+        insert(transaction, id: messageId(peerId: senderId, id: outgoingChatMessageId), authorId: ownPeerId,
+               age: 45, text: "yoo dude i love liquid glass in telegram", incoming: false)
 
-        for peerId in [channelId, senderId] {
+        for (peerId, lastMessageId) in [(channelId, Int32(posts.count)), (senderId, outgoingChatMessageId)] {
             transaction.updatePeerChatListInclusion(peerId, inclusion: .ifHasMessagesOrOneOf(groupId: .root, pinningIndex: nil, minTimestamp: nil))
             transaction.removeHole(peerId: peerId, threadId: nil, namespace: Namespaces.Message.Cloud, space: .everywhere, range: 1 ... (Int32.max - 1))
             transaction.resetIncomingReadStates([peerId: [
-                Namespaces.Message.Cloud: .idBased(maxIncomingReadId: 4, maxOutgoingReadId: 4, maxKnownId: 4, count: 0, markedUnread: false)
+                Namespaces.Message.Cloud: .idBased(maxIncomingReadId: lastMessageId, maxOutgoingReadId: lastMessageId, maxKnownId: lastMessageId, count: 0, markedUnread: false)
             ]])
+        }
+    }
+
+    static func loadPostImages(mediaBox: MediaBox) -> [TelegramMediaImage] {
+        return posts.enumerated().map { index, post in
+            guard let url = Bundle.main.url(forResource: post.imageAsset, withExtension: "png"),
+                  let data = try? Data(contentsOf: url) else {
+                preconditionFailure("Missing Telegram post image \(post.imageAsset)")
+            }
+            let id = Int64(200 + index)
+            let resource = LocalFileMediaResource(fileId: id, size: Int64(data.count))
+            mediaBox.storeResourceData(resource.id, data: data, synchronous: true)
+            let representation = TelegramMediaImageRepresentation(
+                dimensions: PixelDimensions(width: 192, height: 192),
+                resource: resource, progressiveSizes: [], immediateThumbnailData: nil, hasVideo: false, isPersonal: false
+            )
+            return TelegramMediaImage(
+                imageId: MediaId(namespace: Namespaces.Media.LocalImage, id: id),
+                representations: [representation], immediateThumbnailData: nil, emojiMarkup: nil,
+                reference: nil, partialReference: nil, flags: []
+            )
         }
     }
 

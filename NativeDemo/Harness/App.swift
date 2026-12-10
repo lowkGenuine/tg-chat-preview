@@ -81,9 +81,34 @@ public final class SceneDelegate: NSObject, UIWindowSceneDelegate {
         TempBox.initializeShared(basePath: NSTemporaryDirectory(), processType: "notification-preview", launchSpecificId: Int64.random(in: 1 ... Int64.max))
         let load = HarnessAccount.make()
         |> mapToSignal { harness in
-            let stickers = DemoMessages.loadStickers(mediaBox: harness.account.postbox.mediaBox)
+            let account = harness.account
+            let accountManager = harness.accountManager
+            let mediaBox = account.postbox.mediaBox
+            mediaBox.fetchCachedResourceRepresentation = { [weak account] resource, representation in
+                guard let account else {
+                    return .complete()
+                }
+                return fetchCachedResourceRepresentation(account: account, resource: resource, representation: representation)
+            }
+            accountManager.mediaBox.fetchCachedResourceRepresentation = { [weak accountManager] resource, representation in
+                guard let accountManager else {
+                    return .complete()
+                }
+                return fetchCachedSharedResourceRepresentation(accountManager: accountManager, resource: resource, representation: representation)
+            }
+            // The native renderer reads its bundled pattern through the wallpaper's media resource.
+            if case let .file(pattern) = defaultPresentationData().chatWallpaper {
+                guard let url = Bundle.main.url(forResource: pattern.slug, withExtension: "tgv"),
+                      let data = try? Data(contentsOf: url) else {
+                    preconditionFailure("Missing Telegram's default wallpaper pattern")
+                }
+                mediaBox.storeResourceData(pattern.file.resource.id, data: data, synchronous: true)
+                accountManager.mediaBox.storeResourceData(pattern.file.resource.id, data: data, synchronous: true)
+            }
+            let stickers = DemoMessages.loadStickers(mediaBox: mediaBox)
+            let postImages = DemoMessages.loadPostImages(mediaBox: mediaBox)
             return harness.account.postbox.transaction { transaction -> HarnessAccount in
-                DemoMessages.seed(transaction, ownPeerId: harness.account.peerId, stickers: stickers)
+                DemoMessages.seed(transaction, ownPeerId: harness.account.peerId, stickers: stickers, postImages: postImages)
                 return harness
             }
         }
@@ -139,11 +164,11 @@ public final class SceneDelegate: NSObject, UIWindowSceneDelegate {
                 return
             }
             try? FileManager.default.removeItem(at: command)
-            let messageId = DemoMessages.messageId(peerId: DemoMessages.senderId, id: 5)
+            let messageId = DemoMessages.messageId(peerId: DemoMessages.senderId, id: DemoMessages.incomingChatMessageId)
             let load = context.account.postbox.transaction { transaction -> Message? in
-                DemoMessages.insert(transaction, id: messageId, authorId: DemoMessages.senderId, age: 0, text: "have you seen MR.SEO's muscles??? they grow faster than his fanbase", incoming: true)
+                DemoMessages.insert(transaction, id: messageId, authorId: DemoMessages.senderId, age: 0, text: "have you seen Mr. CEO’s muscles? they grow faster than his fanbase", incoming: true)
                 transaction.resetIncomingReadStates([DemoMessages.senderId: [
-                    Namespaces.Message.Cloud: .idBased(maxIncomingReadId: 4, maxOutgoingReadId: 4, maxKnownId: 5, count: 1, markedUnread: false)
+                    Namespaces.Message.Cloud: .idBased(maxIncomingReadId: DemoMessages.outgoingChatMessageId, maxOutgoingReadId: DemoMessages.outgoingChatMessageId, maxKnownId: messageId.id, count: 1, markedUnread: false)
                 ]])
                 return transaction.getMessage(messageId)
             }

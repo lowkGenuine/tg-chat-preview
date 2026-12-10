@@ -30,6 +30,10 @@ ios_application(
     resources = [
         "NotificationPreviewHarness/DemoHandWave.tgs",
         "NotificationPreviewHarness/DemoSparkles.tgs",
+        "NotificationPreviewHarness/DemoPostClassic.png",
+        "NotificationPreviewHarness/DemoPostRegular.png",
+        "NotificationPreviewHarness/DemoPostMuscular.png",
+        "NotificationPreviewHarness/DemoPostChubby.png",
         "//Telegram:AppStringResources",
         "//Telegram:GeneratedPresentationStrings/Resources/PresentationStrings.data",
         "//submodules/LegacyComponents:LegacyComponentsAssets",
