@@ -1,33 +1,12 @@
-import PhotosUI
 import SwiftUI
 
-struct Reply: Identifiable {
-    let id = UUID()
-    let text: String
-    let photo: Data?
-    let silent: Bool
-}
-
 struct ConversationView: View {
-    @Binding var draft: String
-    @Binding var replies: [Reply]
     let close: () -> Void
-
-    @FocusState private var composing: Bool
-    @State private var pickerOpen = false
-    @State private var selection: PhotosPickerItem?
-    @State private var attachment: Data?
-    @State private var didLoadHistory = false
-
-    private var canSend: Bool {
-        !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || attachment != nil
-    }
 
     var body: some View {
         VStack(spacing: 0) {
             header
             history
-            composer
         }
         .background(.white)
         .clipShape(RoundedRectangle(cornerRadius: 24))
@@ -36,14 +15,6 @@ struct ConversationView: View {
                 .allowsHitTesting(false)
         }
         .shadow(color: ink.opacity(0.32), radius: 25, x: 0, y: 12)
-        .photosPicker(isPresented: $pickerOpen, selection: $selection, matching: .images)
-        .task(id: selection) {
-            guard let selection else { return }
-            if let data = try? await selection.loadTransferable(type: Data.self), !Task.isCancelled {
-                attachment = data
-            }
-        }
-        .accessibilityIdentifier("chat-preview")
     }
 
     private var header: some View {
@@ -54,10 +25,7 @@ struct ConversationView: View {
                 Text("online").font(.caption).foregroundStyle(accent)
             }
             Spacer()
-            Button {
-                composing = false
-                close()
-            } label: {
+            Button(action: close) {
                 Image(systemName: "xmark")
                     .font(.system(size: 13, weight: .semibold))
                     .frame(width: 34, height: 34)
@@ -74,156 +42,40 @@ struct ConversationView: View {
     }
 
     private var history: some View {
-        ScrollViewReader { reader in
-            ScrollView {
-                VStack(spacing: 9) {
-                    Text("Today")
-                        .font(.caption2.weight(.semibold))
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
-                        .foregroundStyle(.white)
-                        .background(accent.opacity(0.64), in: Capsule())
+        ScrollView {
+            VStack(spacing: 12) {
+                Text("Today")
+                    .font(.caption2.weight(.semibold))
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .foregroundStyle(.white)
+                    .background(accent.opacity(0.64), in: Capsule())
 
-                    bubble("this news channel is unhinged", outgoing: false)
-                    sticker("🤯", caption: "THE BUBBLE", tilt: -8, outgoing: false)
-                    sticker("💪", caption: "MAX GAINS", tilt: 7, outgoing: true)
-                    bubble(DemoScript.message, outgoing: false)
-
-                    ForEach(replies) { reply in
-                        bubble(reply.text, outgoing: true, photo: reply.photo, silent: reply.silent)
-                    }
-
-                    Color.clear.frame(height: 1).id("latest")
-                }
-                .padding(.horizontal, 9)
-                .padding(.top, 9)
-                .padding(.bottom, 5)
+                bubble("this news channel is unhinged", time: "9:38")
+                sticker("🤯", caption: "THE BUBBLE", tilt: -8)
+                sticker("💪", caption: "MAX GAINS", tilt: 7, outgoing: true)
+                bubble("the jacket has an earnings call tomorrow", time: "9:39", outgoing: true)
+                bubble(DemoScript.message, time: "9:41")
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .background { ChatWallpaper() }
-            .onAppear {
-                if !didLoadHistory && !replies.isEmpty {
-                    reader.scrollTo("latest", anchor: .bottom)
-                }
-                didLoadHistory = true
-            }
-            .onChange(of: composing) { _, focused in
-                if focused {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                        if composing {
-                            withAnimation(.easeOut(duration: 0.22)) { reader.scrollTo("latest", anchor: .bottom) }
-                        }
-                    }
-                }
-            }
-            .onChange(of: replies.count) {
-                withAnimation(.easeOut(duration: 0.25)) { reader.scrollTo("latest", anchor: .bottom) }
-            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
         }
+        .scrollBounceBehavior(.basedOnSize)
+        .background { ChatWallpaper() }
     }
 
-    private var composer: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if let attachment, let image = UIImage(data: attachment) {
-                HStack {
-                    Image(uiImage: image).resizable().scaledToFill()
-                        .frame(width: 38, height: 30).clipped()
-                    Text("Photo attached").font(.caption)
-                    Spacer()
-                    Button("Remove photo", systemImage: "xmark") {
-                        self.attachment = nil
-                        selection = nil
-                    }
-                    .labelStyle(.iconOnly)
-                }
-                .padding(.horizontal, 7)
-            }
-
-            HStack(alignment: .bottom, spacing: 7) {
-                Button {
-                    pickerOpen = true
-                } label: {
-                    Image(systemName: "plus").font(.system(size: 18, weight: .medium))
-                        .frame(width: 34, height: 34)
-                        .background(accent.opacity(0.09), in: Circle())
-                }
-                .accessibilityLabel("Attach media")
-                .accessibilityIdentifier("attach-media")
-
-                TextField("Send message", text: $draft, axis: .vertical)
-                    .font(.system(size: 15))
-                    .foregroundStyle(ink)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .lineLimit(1...3)
-                    .focused($composing)
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 8)
-                    .background(ink.opacity(0.055), in: RoundedRectangle(cornerRadius: 17))
-                    .accessibilityIdentifier("reply-field")
-
-                Menu {
-                    Button("Send message", systemImage: "arrow.up") { send(silently: false) }
-                        .disabled(!canSend)
-                    Button("Send without sound", systemImage: "bell.slash") { send(silently: true) }
-                        .disabled(!canSend)
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 15, weight: .semibold))
-                        .frame(width: 26, height: 34)
-                }
-                .accessibilityLabel("Send options")
-                .accessibilityIdentifier("send-options")
-
-                Button {
-                    send(silently: false)
-                } label: {
-                    Image(systemName: "arrow.up")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 34, height: 34)
-                        .background(accent.opacity(canSend ? 1 : 0.45), in: Circle())
-                }
-                .disabled(!canSend)
-                .accessibilityLabel("Send message")
-                .accessibilityIdentifier("send-message")
-            }
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(accent)
-        .padding(9)
-        .background(.white)
-    }
-
-    private func send(silently: Bool) {
-        guard canSend else { return }
-        replies.append(Reply(text: draft.trimmingCharacters(in: .whitespacesAndNewlines), photo: attachment, silent: silently))
-        attachment = nil
-        selection = nil
-        draft = ""
-        composing = false
-    }
-
-    private func bubble(_ text: String, outgoing: Bool, photo: Data? = nil, silent: Bool = false) -> some View {
+    private func bubble(_ text: String, time: String, outgoing: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            if let photo, let image = UIImage(data: photo) {
-                Image(uiImage: image).resizable().scaledToFit()
-                    .frame(maxWidth: 227, maxHeight: 140)
-                    .clipShape(RoundedRectangle(cornerRadius: 9))
-            }
-            if !text.isEmpty {
-                Text(text)
-                    .font(.subheadline)
-                    .foregroundStyle(ink)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            Text(text)
+                .font(.subheadline)
+                .foregroundStyle(ink)
+                .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 4) {
-                if silent { Image(systemName: "bell.slash") }
-                Text(outgoing ? "9:41" : "9:40")
+                Text(time)
                 if outgoing { Image(systemName: "checkmark") }
             }
             .font(.system(size: 9))
-            .foregroundStyle(outgoing ? accent : .secondary)
+            .foregroundStyle(Color.secondary)
             .frame(maxWidth: .infinity, alignment: .trailing)
             .accessibilityHidden(true)
         }
@@ -234,12 +86,12 @@ struct ConversationView: View {
         .frame(maxWidth: .infinity, alignment: outgoing ? .trailing : .leading)
     }
 
-    private func sticker(_ emoji: String, caption: String, tilt: Double, outgoing: Bool) -> some View {
+    private func sticker(_ emoji: String, caption: String, tilt: Double, outgoing: Bool = false) -> some View {
         VStack(spacing: -1) {
-            Text(emoji).font(.system(size: 39))
+            Text(emoji).font(.system(size: 46))
                 .shadow(color: .white, radius: 2)
             Text(caption)
-                .font(.system(size: 9, weight: .black, design: .rounded))
+                .font(.system(size: 10, weight: .black, design: .rounded))
                 .tracking(0.8)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
@@ -247,8 +99,9 @@ struct ConversationView: View {
         }
         .foregroundStyle(ink)
         .rotationEffect(.degrees(tilt))
-        .padding(.horizontal, 11)
+        .padding(.horizontal, 18)
         .frame(maxWidth: .infinity, alignment: outgoing ? .trailing : .leading)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(caption) sticker")
     }
 }

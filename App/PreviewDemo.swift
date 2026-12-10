@@ -1,5 +1,5 @@
-import PhotosUI
 import SwiftUI
+import UIKit
 
 @main
 struct PreviewDemo: App {
@@ -13,7 +13,6 @@ struct PreviewDemo: App {
 
 enum DemoScript {
     static let message = "have you seen MR.SEO's muscles??? they grow faster than his fanbase"
-    static let reply = "YEAHH dude his physique is insane.."
     static let recording = ProcessInfo.processInfo.arguments.contains("--record-demo")
 
     static func markReady() {
@@ -32,8 +31,6 @@ struct DemoScreen: View {
     @State private var showsNotification = false
     @State private var showsChat = false
     @State private var pressProgress = CGFloat.zero
-    @State private var drafts = ""
-    @State private var replies: [Reply] = []
 
     var body: some View {
         GeometryReader { geometry in
@@ -67,14 +64,14 @@ struct DemoScreen: View {
                 if showsChat {
                     Rectangle()
                         .fill(.thinMaterial)
-                        .overlay(.black.opacity(0.20))
+                        .overlay(Color.black.opacity(0.20))
                         .ignoresSafeArea()
                         .onTapGesture(perform: close)
                         .accessibilityHidden(true)
                         .transition(.opacity)
                         .zIndex(2)
 
-                    ConversationView(draft: $drafts, replies: $replies, close: close)
+                    ConversationView(close: close)
                         .frame(maxWidth: 420)
                         .frame(height: min(460, max(180, geometry.size.height - 46)))
                         .padding(.horizontal, 15)
@@ -112,6 +109,15 @@ struct NotificationBanner: View {
     let update: (CGFloat, ContextGestureTransition) -> Void
 
     var body: some View {
+        bannerContent
+            .accessibilityHidden(true)
+            .overlay {
+                NotificationGestureView(open: open, update: update)
+            }
+            .scaleEffect(1 - 0.065 * progress)
+    }
+
+    private var bannerContent: some View {
         HStack(alignment: .top, spacing: 10) {
             Avatar(size: 39)
             VStack(alignment: .leading, spacing: 3) {
@@ -135,11 +141,6 @@ struct NotificationBanner: View {
                 .allowsHitTesting(false)
         }
         .shadow(color: ink.opacity(0.23), radius: 21, x: 0, y: 7)
-        .accessibilityHidden(true)
-        .overlay {
-            NotificationGestureView(open: open, update: update)
-        }
-        .scaleEffect(1 - 0.065 * progress)
     }
 }
 

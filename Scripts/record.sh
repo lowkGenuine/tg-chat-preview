@@ -21,7 +21,7 @@ fi
 defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool NO
 xcrun simctl boot "$device"
 xcrun simctl bootstatus "$device" -b
-xcrun simctl status_bar "$device" override --time '9:41' --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState unplugged --batteryLevel 100
+xcrun simctl status_bar "$device" override --time '9:41' --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState discharging --batteryLevel 100
 
 args=(-project Preview.xcodeproj -scheme PreviewDemo -destination "id=$device"
   -derivedDataPath "$derived" CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO)
