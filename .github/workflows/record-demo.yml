@@ -34,17 +34,17 @@ jobs:
           ref: 526846c6f3554a951760faa1896064ea02d211fb
           submodules: recursive
           show-progress: false
-          path: telegram-ios
+          path: telegram-source
           persist-credentials: false
       - name: Apply notification preview and install the offline harness
-        run: python3 NativeDemo/install.py telegram-ios --harness
+        run: python3 NativeDemo/install.py telegram-source --harness
       - uses: actions/cache/restore@v5
         with:
           path: ${{ runner.temp }}/notification-bazel-cache
           key: ${{ env.BAZEL_CACHE_PREFIX }}${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: ${{ env.BAZEL_CACHE_PREFIX }}
       - name: Build Telegram's simulator target
-        working-directory: telegram-ios
+        working-directory: telegram-source
         run: |
           set -o pipefail
           mkdir -p "$RUNNER_TEMP/notification-preview"
@@ -59,13 +59,13 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: native-preview-simulator-app
-          path: telegram-ios/bazel-bin/Tests/ComposerHarness/NotificationPreviewHarness.ipa
+          path: telegram-source/bazel-bin/Tests/ComposerHarness/NotificationPreviewHarness.ipa
           compression-level: 0
           retention-days: 7
           if-no-files-found: error
       - name: Stop Bazel before saving compiled outputs
         if: ${{ !cancelled() }}
-        working-directory: telegram-ios
+        working-directory: telegram-source
         run: |
           bazel=(build-input/bazel-*-darwin-arm64)
           if [[ -x "${bazel[0]}" ]]; then "${bazel[0]}" shutdown; fi
@@ -92,10 +92,10 @@ jobs:
       - name: Record and inspect frames
         run: |
           stage="$(mktemp -d)"
-          unzip -q "telegram-ios/bazel-bin/Tests/ComposerHarness/$DEMO_APP.ipa" -d "$stage"
+          unzip -q "telegram-source/bazel-bin/Tests/ComposerHarness/$DEMO_APP.ipa" -d "$stage"
           output="$RUNNER_TEMP/notification-preview"
           python3 NativeDemo/record.py --simulator "$DEMO_SIMULATOR" --app "$stage/Payload/$DEMO_APP.app" --output "$output"
-          python3 telegram-ios/tools/animation_sheet.py "$output/notification-long-press.mp4" "$output/frames" --start 0 --end 14 --tile-width 150 --columns 8 --rows 6
+          python3 telegram-source/tools/animation_sheet.py "$output/notification-long-press.mp4" "$output/frames" --start 0 --end 14 --tile-width 150 --columns 8 --rows 6
       - name: Collect simulator diagnostics
         if: failure() && env.DEMO_SIMULATOR != ''
         run: |
