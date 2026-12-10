@@ -44,9 +44,32 @@ def record(simulator, app, output):
         return path
 
     simctl("install", simulator, str(app))
-    simctl("launch", simulator, BUNDLE, "-AppleLanguages", "(en)", "-AppleLocale", "en_US")
     temporary = Path(simctl("get_app_container", simulator, BUNDLE, "data", capture=True)) / "tmp"
-    wait_for((temporary / "ready").is_file, "Telegram's channel history to load", timeout=90)
+    with (output / "app-console.log").open("w", encoding="utf-8") as console:
+        application = subprocess.Popen(
+            ["xcrun", "simctl", "launch", "--console", simulator, BUNDLE,
+             "-AppleLanguages", "(en)", "-AppleLocale", "en_US"],
+            stdout=console, stderr=subprocess.STDOUT,
+        )
+
+        def app_ready():
+            if application.poll() is not None:
+                raise RuntimeError(f"The simulator app exited before loading the channel (status {application.returncode}).")
+            return (temporary / "ready").is_file()
+
+        try:
+            wait_for(app_ready, "Telegram's channel history to load", timeout=90)
+            record_scene(simctl, axe, screenshot, simulator, temporary, output)
+        finally:
+            subprocess.run(["xcrun", "simctl", "terminate", simulator, BUNDLE], check=False)
+            try:
+                application.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                application.terminate()
+                application.wait(timeout=10)
+
+
+def record_scene(simctl, axe, screenshot, simulator, temporary, output):
     simctl("status_bar", simulator, "override", "--time", "9:41", "--batteryLevel", "100")
     video = output / "notification-long-press.mp4"
     log_path = output / "recorder.log"

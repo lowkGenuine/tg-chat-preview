@@ -30,6 +30,11 @@ SHARED_CONTEXT = {
     "currentMediaDisplaySettings": "return Atomic(value: .defaultSettings)",
     "locationManager": "return nil",
     "setAccountUserInterfaceInUse": "return EmptyDisposable",
+    "subscribeChatListData": (
+        "return chatListViewForLocation(chatListLocation: location, location: .initial(count: 100, filter: nil), "
+        "account: context.account, shouldLoadCanMessagePeer: false)\n"
+        "        |> map { $0.list }"
+    ),
 }
 ACCOUNT_CONTEXT = {
     "prefetchManager": "return nil",
@@ -85,6 +90,18 @@ def install(checkout: Path, harness: bool) -> None:
         "    public var mainWindow: Window1? {\n        return nil",
         "    public var demoMediaManager: MediaManager?\n    public weak var demoWindow: Window1?\n\n"
         "    public var mainWindow: Window1? {\n        return self.demoWindow",
+    )
+    # Use the same Postbox-backed list subscription as SharedAccountContextImpl.
+    replace(
+        package / "AppContext/HarnessSharedAccountContext+Generated.swift",
+        "import AccountContext\n",
+        "import AccountContext\nimport ChatListUI\n",
+    )
+    replace(
+        package / "BUILD",
+        '        "//submodules/OpenSSLEncryptionProvider",\n        "//submodules/AccountContext",\n',
+        '        "//submodules/OpenSSLEncryptionProvider",\n        "//submodules/AccountContext",\n'
+        '        "//submodules/ChatListUI",\n',
     )
     account_context = package / "AppContext/HarnessAccountContext.swift"
     replace(account_context, "import FetchManagerImpl\n", "import FetchManagerImpl\nimport TemporaryCachedPeerDataManager\n")

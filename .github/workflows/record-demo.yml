@@ -2,7 +2,7 @@ name: Record native notification preview
 
 on:
   push:
-    branches: [main]
+    branches: [main, fix-native-recording]
     paths:
       - '.github/workflows/record-demo.yml'
       - 'NativeDemo/**'
@@ -22,6 +22,8 @@ jobs:
     timeout-minutes: 180
     env:
       DEMO_APP: NotificationPreviewHarness
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      SIMULATOR_BUILD_NUMBER: '6'
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
       BAZEL_CACHE_PREFIX: notification-preview-arm64-526846c6-xcode27.1-
     steps:
@@ -52,7 +54,7 @@ jobs:
           python3 -u build-system/Make/Make.py --cacheDir "$RUNNER_TEMP/notification-bazel-cache" build \
             --configurationPath build-system/appstore-configuration.json \
             --codesigningInformationPath build-system/fake-codesigning \
-            --configuration debug_sim_arm64 --buildNumber "$GITHUB_RUN_NUMBER" \
+            --configuration debug_sim_arm64 --buildNumber "$SIMULATOR_BUILD_NUMBER" \
             --target "//Tests/ComposerHarness:$DEMO_APP" \
             2>&1 | tee "$RUNNER_TEMP/notification-preview/build.log"
       - name: Save native simulator bundle
