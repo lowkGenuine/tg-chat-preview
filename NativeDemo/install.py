@@ -33,6 +33,7 @@ SHARED_CONTEXT = {
 }
 ACCOUNT_CONTEXT = {
     "prefetchManager": "return nil",
+    "peerChannelMemberCategoriesContextsManager": "return self.demoPeerCategories",
     "liveLocationManager": "return nil",
     "wallpaperUploadManager": "return nil",
     "starsContext": "return nil",
@@ -84,6 +85,14 @@ def install(checkout: Path, harness: bool) -> None:
         "    public var mainWindow: Window1? {\n        return nil",
         "    public var demoMediaManager: MediaManager?\n    public weak var demoWindow: Window1?\n\n"
         "    public var mainWindow: Window1? {\n        return self.demoWindow",
+    )
+    account_context = package / "AppContext/HarnessAccountContext.swift"
+    replace(account_context, "import FetchManagerImpl\n", "import FetchManagerImpl\nimport TemporaryCachedPeerDataManager\n")
+    replace(
+        account_context,
+        "    private let harnessAccount: HarnessAccount\n",
+        "    let demoPeerCategories = PeerChannelMemberCategoriesContextsManager()\n"
+        "    private let harnessAccount: HarnessAccount\n",
     )
     replace(
         checkout / "submodules/TelegramUI/Sources/MediaManager.swift",

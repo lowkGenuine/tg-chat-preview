@@ -59,6 +59,7 @@ enum DemoMessages {
             linkedMonoforumId: nil
         )
         transaction.updatePeersInternal([channel, user(id: ownPeerId, name: "Sam"), user(id: senderId, name: "Alex")], update: { _, updated in updated })
+        transaction.updatePeerCachedData(peerIds: [channelId], update: { _, current in current ?? CachedChannelData() })
         for (index, post) in posts.enumerated() {
             let id = Int32(index + 1)
             let title = MessageTextEntity(range: 0 ..< post.0.utf16.count, type: .Bold)
