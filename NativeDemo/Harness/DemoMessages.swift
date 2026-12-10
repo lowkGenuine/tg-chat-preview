@@ -9,19 +9,19 @@ enum DemoMessages {
     private static let posts = [
         (
             "Mr.SEO’s biceps file for independence",
-            "Each arm now has its own press office. His left bicep declined to comment, citing leg day.\n\nA spokesperson says the two arms will continue to share a dumbbell until their lawyers work out who gets weekends."
+            "Each arm now has its own press office. His left bicep declined to comment, citing leg day.\n\nA spokesperson says the two arms will continue to share a dumbbell until their lawyers work out who gets weekends.\n\nThe right bicep has already opened a LinkedIn account. Its first post was about learning to let go."
         ),
         (
             "AI bubble raises $4B to study popping",
-            "The seed round was led by a balloon. It called the company’s lack of revenue a pre-deflation milestone.\n\nThe pitch deck is written entirely in helium. Investors described the founder’s voice as a strong signal."
+            "The seed round was led by a balloon. It called the company’s lack of revenue a pre-deflation milestone.\n\nThe pitch deck is written entirely in helium. Investors described the founder’s voice as a strong signal.\n\nAn analyst asked to see the runway. The CEO pointed toward an open window and said the market was looking up."
         ),
         (
             "Huang’s leather jacket gets its own GPU",
-            "NVIDIA says the jacket now runs inference in both pockets. The zipper is sold separately.\n\nEarly benchmarks are promising, though the left sleeve still needs two power cables to show a weather forecast."
+            "NVIDIA says the jacket now runs inference in both pockets. The zipper is sold separately.\n\nEarly benchmarks are promising, though the left sleeve still needs two power cables to show a weather forecast.\n\nA software update added a third pocket. Nobody at the keynote would say where it was."
         ),
         (
             "AI designers invent the square circle",
-            "It took 11 agents, 700 prompts and one intern who clicked Corner Radius.\n\nThe team is now patenting the corner. The intern is currently waiting for an invitation to the design review."
+            "It took 11 agents, 700 prompts and one intern who clicked Corner Radius.\n\nThe team is now patenting the corner. The intern is currently waiting for an invitation to the design review.\n\nThe first customer asked for a triangle. Sales told them that would require the enterprise plan."
         ),
     ]
 
